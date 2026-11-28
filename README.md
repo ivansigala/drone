@@ -2,12 +2,15 @@
 
 ## Project Overview
 
-This project implements a **flight controller** for the FRDM-MCXn947 development board using NXP's MCXn947 ARM Cortex-M33 microcontroller. The system uses **FreeRTOS** for real-time task scheduling and provides a complete architecture for autonomous drone flight control, with concurrent handling of radio control input, motor commands, and telemetry feedback.
+This project implements a **flight controller** for the FRDM-MCXn947 development board using NXP's MCXn947 ARM Cortex-M33 microcontroller. The system uses **FreeRTOS** for real-time task scheduling and runs the whole chain in one firmware image: radio control input, IMU and range sensing, altitude estimation, a sliding-mode attitude and altitude controller, per-motor speed control and DShot motor commands with ESC telemetry feedback.
 
 **Target Hardware:**
 - **MCU:** NXP MCXn947 (Cortex-M33, dual-core capable)
 - **Development Board:** FRDM-MCXn947
-- **Supported Motors:** 4× DShot-capable ESCs with telemetry feedback
+- **Motors:** 4× DShot-capable ESCs with telemetry feedback
+- **IMU:** BNO085 (SH-2 protocol over SPI)
+- **Range sensor:** VL53L0X, read through an ESP32-C3 bridge (ESP-NOW → SPI slave)
+- **Receiver:** FlySky FS-iA6B (iBus)
 
 ---
 
@@ -15,77 +18,43 @@ This project implements a **flight controller** for the FRDM-MCXn947 development
 
 ### System Design
 
-The flight controller is built on a **task-based architecture** using FreeRTOS, with three primary concurrent tasks coordinated by timer-driven interrupts:
+The flight controller is built on a **task-based architecture** using FreeRTOS, with five concurrent tasks:
 
 ```
-Timer ISR (800 Hz)
-    ├─> DSHOTGeneratorTask (Motor Control)
-    └─> signals RC & ESC tasks via DMA completion
-         ├─> RCParserTask (Radio Control Input)
-         ├─> ESCTelemetryTask (Motor Feedback)
-         └─> [Future] SensorFusionTask
-              └─> [Future] ControlAlgorithmTask
+LPTMR ISR (400 Hz)
+    └─> DSHOTGeneratorTask      sends a DShot frame to all 4 motors, requests telemetry from one
+
+DMA completion (LPUART)
+    ├─> RCParserTask            parses the receiver frame → s_latest_rc
+    └─> ESCTelemetryTask        decodes ESC telemetry → motor speed
+
+IMU interrupt (BNO085 HINT pin)
+    └─> SensorTask              services the IMU, reads the range sensor, runs the altitude Kalman filter
+
+FreeRTOS tick (100 Hz)
+    └─> ControlLoopTask         sliding-mode controller → motor speed targets → speed PID → s_motor_cmd
 ```
 
-### Task Execution Timeline & Synchronization
+### Control Chain
 
 ```mermaid
-sequenceDiagram
-    actor TMR as LPTMR<br/>(800 Hz)
-    participant DSHOT as DSHOTGeneratorTask
-    participant RC as RCParserTask
-    participant ESC as ESCTelemetryTask
-    participant HW as Hardware<br/>Motors + Receiver
-
-    TMR->>DSHOT: ISR: Task Notification
-    activate DSHOT
-    DSHOT->>DSHOT: Select motor_id (0-3)
-    DSHOT->>DSHOT: Queue motor_id → escTelemetryMotorIdQueue
-    DSHOT->>HW: DMA PWM: DShot frame + telemetry request
-    deactivate DSHOT
-
-    HW->>RC: RC frame ready (DMA)
-    activate RC
-    RC->>RC: Parse frame, validate CRC
-    RC->>RC: Extract 14 channels
-    deactivate RC
-
-    HW->>ESC: ESC telemetry ready (DMA)
-    activate ESC
-    ESC->>ESC: Dequeue motor_id
-    ESC->>ESC: Parse telemetry (10 bytes)
-    ESC->>ESC: Store in esc→motorX[motor_id]
-    deactivate ESC
-
-    Note over DSHOT,ESC: Next cycle: Δt = 1.25 ms @ 800 Hz
+graph LR
+    RC["RC receiver<br/>FS-iA6B"] -->|roll, pitch, height references| SMC
+    IMU["BNO085<br/>rotation vector, gyro,<br/>linear acceleration"] -->|attitude and rates| SMC
+    IMU -->|vertical acceleration| KF["Altitude Kalman filter<br/>z, dz, accel bias"]
+    VLX["VL53L0X range<br/>via ESP32 bridge"] -->|height measurement| KF
+    KF -->|z, dz| SMC["Sliding-mode controller<br/>altitude + roll, pitch, yaw"]
+    SMC -->|4 motor speed targets| PID["Speed PID × 4"]
+    TEL["ESC telemetry<br/>eRPM"] -->|measured speed| PID
+    PID -->|throttle| DSHOT["DShot600<br/>4 ESCs"]
+    DSHOT --> TEL
 ```
 
-### Task Interaction & Data Flow
-
-```mermaid
-graph TD
-    A["🕐 LPTMR ISR<br/>(800 Hz)"] -->|vTaskNotifyGiveFromISR| B["⚙️ DSHOTGeneratorTask<br/>(Motor Control)"]
-    
-    B -->|Queue motor_id| C["📤 escTelemetryMotorIdQueue<br/>(FIFO, 8 slots)"]
-    B -->|PWM + DMA| D["🔌 Motor 0-3 + UART Telemetry"]
-    
-    D -->|DMA RX Complete| E["📨 ESCTelemetryTask<br/>(Telemetry Decoder)"]
-    E -->|Dequeue motor_id| C
-    E -->|CRC8 Validate| F["💾 esc→motorX<br/>(dshotTelemetry_t)"]
-    F -->|Temperature, Voltage,<br/>Current, RPM| G["📊 Motor Telemetry<br/>State Storage"]
-    
-    D -->|DMA RX Complete| H["📡 RCParserTask<br/>(RC Receiver)"]
-    H -->|CRC Validate| I["🎮 RC 14-Channels<br/>Parsed"]
-    I -->|CH1-CH4: RPYT<br/>CH5+: Mode| J["📥 Future: Control Loop"]
-    
-    J -->|PID + Sensor Fusion| K["🚁 Control Algorithm<br/>(Planned)"]
-```
-
-### Current Implementation: 3 Primary Tasks
+### The Five Tasks
 
 #### 1. **RCParserTask** - Radio Control Receiver
 - **Purpose:** Parses incoming RC frames from an FS-iA6B receiver
-- **Protocol:** UART-based binary protocol (32-byte frames)
+- **Protocol:** UART-based binary protocol (32-byte frames, 115.2 kbaud)
 - **Key Features:**
   - Non-blocking reception via DMA (LPUART + eDMA)
   - CRC validation for frame integrity
@@ -99,13 +68,12 @@ graph TD
 - **Purpose:** Sends DShot protocol commands to 4 electronic speed controllers (ESCs)
 - **Protocol:** DShot600 (600 kbps) via PWM
 - **Key Features:**
-  - Timed at 800 Hz (every 1.25 ms) via LPTMR interrupt
-  - Cycles through motors 0→1→2→3, requesting telemetry from each
-  - Throttle ramping with CRC8 packet validation
-  - DMA-driven PWM signal generation (maintains MCU in low-power mode)
-  - Requests telemetry from one motor per cycle for bandwidth efficiency
-- **Motor Structure:** `dshotMotor_t` per motor (16 total fields for control + feedback)
-- **Status:** ✅ Fully implemented with telemetry queue integration
+  - Timed at 400 Hz (every 2.5 ms) via LPTMR interrupt
+  - Every tick sends a frame to all four motors with the throttle computed by the control loop
+  - Requests telemetry from one motor per tick, cycling 0→1→2→3, and only once the previous response has resolved
+  - DMA-driven PWM signal generation
+- **Motor Structure:** `dshotMotor_t` per motor (control + feedback)
+- **Status:** ✅ Fully implemented
 
 #### 3. **ESCTelemetryTask** - Motor Telemetry Decoder
 - **Purpose:** Receives and parses telemetry data from ESCs
@@ -113,10 +81,29 @@ graph TD
 - **Key Features:**
   - Non-blocking DMA-based UART reception
   - CRC8 validation for frame integrity
-  - **Queue-based motor ID tracking:** Knows which motor sent each telemetry frame via `escTelemetryMotorIdQueue`
-  - Stores decoded telemetry directly into corresponding `esc->motorX.dshot_telemtry` struct
+  - **Motor ID pairing:** the generator task records which motor it asked (`s_pending_motor_id`), so each frame is stored in the right motor struct
   - Extracts: temperature (°C), voltage (centivolts), current (centiamps), power consumption (mAh), eRPM
-- **Status:** ✅ Fully implemented (queue integration added)
+  - Converts eRPM to mechanical speed (rad/s) for the speed loop
+- **Status:** ✅ Fully implemented
+
+#### 4. **SensorTask** - IMU, Range Sensor and Altitude Estimation
+- **Purpose:** Produces the attitude, angular rates, altitude and vertical speed the controller needs
+- **IMU:** BNO085 over LPSPI + DMA, woken by the sensor's interrupt pin. Three reports at 100 Hz each: rotation vector, calibrated gyroscope and linear acceleration
+- **Range sensor:** a VL53L0X on a second board (ESP32-C3), which publishes the latest distance as an SPI slave on LPSPI2
+- **Altitude Kalman filter** (`kalman_z/`): state = altitude, vertical velocity and accelerometer bias. Predicted at 100 Hz from the IMU's linear acceleration rotated into the world frame, corrected with each range reading. Covariance update in Joseph form, CMSIS-DSP matrices
+- **Status:** ✅ Implemented
+
+#### 5. **ControlLoopTask** - Flight Control (100 Hz)
+- **Purpose:** Turns pilot references and the state estimate into four motor commands
+- **Outer loop:** a discrete **sliding-mode controller** (`drone_drivers/control/dynamics.c`) on an 8-state model: altitude, vertical speed, roll, pitch, yaw and their rates. It mirrors a Simulink reference model, so a tuning change there is ported by editing the macros in `dynamics.h`
+- **Inner loop:** one **speed PID per motor** (`pid.c`, derivative on measurement, integrator clamp, error deadband of one telemetry step) closing the loop on the speed the ESC reports
+- **Pilot references:** roll and pitch ±10°, height 0 to 0.20 m above the height at arming, yaw held at the heading at arming
+- **Safety:**
+  - CH7 is a hard motor-enable switch
+  - Tilt failsafe: more than 10° of tilt disarms the motors and latches until the pilot cycles CH7
+  - IMU watchdog: no IMU sample for 50 ms disarms the motors
+  - Stale ESC telemetry for 50 ms drops that motor to minimum throttle
+- **Status:** ✅ Implemented
 
 ---
 
@@ -126,157 +113,83 @@ graph TD
 
 | Peripheral | Purpose | Protocol | DMA | Status |
 |------------|---------|----------|-----|--------|
-| **LPUART** | RC receiver input | Binary protocol @ ~9.6 kbaud | ✅ eDMA | ✅ Active |
-| **LPUART** | ESC telemetry | DShot @ 115.2 kbaud | ✅ eDMA | ✅ Active |
-| **LPSPI** | IMU sensor (accel/gyro) | SPI/DMA | ❌ TODO | 🚧 Planned |
-| **LPSPI** | Barometer (pressure/temp) | SPI/DMA | ❌ TODO | 🚧 Planned |
+| **LPUART** | RC receiver input | iBus @ 115.2 kbaud | ✅ eDMA | ✅ Active |
+| **LPUART** | ESC telemetry | DShot telemetry @ 115.2 kbaud | ✅ eDMA | ✅ Active |
+| **LPUART4** | Debug / telemetry stream to MATLAB | Framed binary @ 115.2 kbaud | Interrupt-driven | Driver present, calls disabled in `main.c` |
+| **LPSPI** | IMU (BNO085) | SH-2 over SPI | ✅ eDMA | ✅ Active |
+| **LPSPI2** | Range sensor bridge (ESP32-C3 + VL53L0X) | SPI master, 16-byte messages | ✅ eDMA | ✅ Active |
+| **LPSPI2** | Barometer (BME280) | SPI | - | Driver in `sensors/bme280/`, not built: the range sensor took over its bus |
 
 ### Control Interfaces
 
 | Peripheral | Purpose | Frequency | Status |
 |------------|---------|-----------|--------|
-| **PWM** (eTPU) | DShot motor control (4×) | 600 kHz carrier | ✅ Active |
+| **PWM** | DShot motor control (4×) | 600 kHz carrier | ✅ Active |
 | **eDMA** | PWM pattern generation | N/A (driven by timer) | ✅ Active |
-| **LPTMR** | Task scheduler timer | 800 Hz | ✅ Active |
+| **LPTMR** | Motor task timer, millisecond timestamps | 400 Hz | ✅ Active |
 
 ---
 
-## Data Flow & Queue Architecture
+## Data Flow
 
-### Motor Telemetry Pairing System
+### Shared State Between Tasks
 
-The **escTelemetryMotorIdQueue** ensures telemetry frames are stored in the correct motor struct:
+| Data | Written by | Read by |
+|------|-----------|---------|
+| `s_latest_rc` (14 RC channels) | RCParserTask | ControlLoopTask |
+| `s_roll`, `s_pitch`, `s_yaw`, `s_omega_x/y/z` | IMU callback in SensorTask | ControlLoopTask |
+| Altitude and vertical speed (`kalman_z_get_*`) | SensorTask | ControlLoopTask |
+| Motor speed from telemetry (`dshot_motor_omega_rad_s`) | ESCTelemetryTask | ControlLoopTask |
+| `s_motor_cmd[4]` (DShot throttle) | ControlLoopTask | DSHOTGeneratorTask |
+| `s_tilt_failsafe_latched` | IMU callback | ControlLoopTask |
 
-```mermaid
-sequenceDiagram
-    participant DSHOT as DSHOTGeneratorTask<br/>@ 800 Hz
-    participant Q as escTelemetryMotorIdQueue<br/>(FIFO: motor_id)
-    participant PWM as DShot Motors<br/>(0-3)
-    participant ESC as ESCTelemetryTask
-    participant Storage as esc→motorX<br/>.dshot_telemtry
-
-    rect rgb(200, 220, 255)
-    Note over DSHOT,Storage: Cycle 1: Motor 0
-    DSHOT->>Q: xQueueSendToBack(Q, &motor_id=0)
-    Q->>Q: Queue[0] ← 0
-    DSHOT->>PWM: DMA: DShot(throttle, telemetry_request=true)
-    end
-    
-    rect rgb(200, 220, 255)
-    Note over DSHOT,Storage: Cycle 2: Motor 1 (5-10ms later)
-    PWM->>ESC: UART DMA RX: Motor 0 telemetry (10 bytes)
-    ESC->>Q: xQueueReceive(Q, &motor_id) → motor_id=0
-    Q->>Q: Dequeue, Queue[0] removed
-    ESC->>Storage: dshot_process_telemetry(&esc→motor0, buffer)
-    ESC->>Storage: esc→motor0.dshot_telemtry.temperature = buffer[0]
-    
-    DSHOT->>Q: xQueueSendToBack(Q, &motor_id=1)
-    DSHOT->>PWM: DMA: DShot(throttle, motor_id=1, telemetry_request=true)
-    end
-```
-
-### Queue-based Motor Identification Timing
-
-```mermaid
-timeline
-    title 800 Hz Motor Control Cycle (4 motors, each gets 1.25 ms)
-
-    section Motor Sequencing
-    t=0ms : Cycle 0 : Motor 0 : m0_id queued
-    t=1.25ms : Cycle 1 : Motor 1 : m1_id queued
-    t=2.5ms : Cycle 2 : Motor 2 : m2_id queued
-    t=3.75ms : Cycle 3 : Motor 3 : m3_id queued
-    t=5ms : Cycle 0 (repeat) : Motor 0 : m0_id queued again
-
-    section Telemetry Response (τ ≈ 5-10ms)
-    t=5-10ms : Motor 0 Response : ESC telemtry RX : m0_id dequeued
-    t=6-12ms : Motor 1 Response : ESC telemetry RX : m1_id dequeued
-    t=7-13ms : Motor 2 Response : ESC telemetry RX : m2_id dequeued
-    t=8-15ms : Motor 3 Response : ESC telemetry RX : m3_id dequeued
-```
+Every shared field is a single 8-, 16- or 32-bit word, so each read and write is atomic on the Cortex-M33 and no mutex is used.
 
 ### Task Synchronization
 
-- **Task notifications** via `vTaskNotifyGiveFromISR()` for low-latency wakeups
-- **Queues** for passing data between tasks (RC channels, motor IDs)
-- **Global synchronization** through shared `dshotSystem_t esc` pointer
+- **Task notifications** via `vTaskNotifyGiveFromISR()` for low-latency wakeups (timer, DMA completion, IMU interrupt)
+- **Telemetry pairing** through `s_pending_motor_id` and `s_response_in_flight`: a new telemetry request is only made after the previous response has arrived
+- **Global motor state** through the shared `dshotSystem_t esc`
+
+### Debug Stream
+
+`mcxn_drivers/debug_uart_mcxn947.c` replaces `PRINTF` with a non-blocking framed stream on the board's USB serial port: `[0xAA][0x55][SEQ][ID][LEN][PAYLOAD][CRC8]`. It was used to stream motor speed against its setpoint and the altitude estimate to the MATLAB scripts in `matlab/` and `tools/matlab/`, which also holds the recorded motor telemetry (`.mat`). In this revision the stream is switched off: its calls in `main.c` are commented out.
 
 ---
 
-## System Control Flow & Initialization
+## Initialization
 
-```mermaid
-stateDiagram-v2
-    [*] --> BOARD_Init: Power-up
-    BOARD_Init --> NVIC_Config: Configure ISR Priorities<br/>(eDMA, LPTMR)
-    NVIC_Config --> HW_INIT: Initialize Peripherals
-    
-    HW_INIT --> RC_INIT: rc_init()<br/>LPUART + DMA setup
-    RC_INIT --> DSHOT_INIT: dshot_init(4 motors)<br/>PWM + telemetry UART
-    
-    DSHOT_INIT --> TIMER_INIT: timer_init(800 Hz)<br/>LPTMR config
-    TIMER_INIT --> QUEUE_CREATE: Create FreeRTOS Queues<br/>rc, esc, motor_id
-    
-    QUEUE_CREATE --> TASK_CREATE: xTaskCreate() × 3<br/>RC, ESC, DSHOT tasks
-    TASK_CREATE --> SCHED_START: vTaskStartScheduler()
-    
-    SCHED_START --> RUNNING: Tasks + IRQs<br/>operating
-    
-    RUNNING --> RC_LOOP: RCParserTask<br/>event-driven
-    RC_LOOP --> RC_LOOP: Wait for RC DMA<br/>→ parse frame<br/>→ validate CRC<br/>→ restart DMA
-    
-    RUNNING --> ESC_LOOP: ESCTelemetryTask<br/>event-driven
-    ESC_LOOP --> ESC_LOOP: Wait for ESC DMA<br/>→ dequeue motor_id<br/>→ parse & validate<br/>→ store telemetry
-    
-    RUNNING --> DSHOT_LOOP: DSHOTGeneratorTask<br/>timer-driven (800 Hz)
-    DSHOT_LOOP --> DSHOT_LOOP: Wait for timer ISR<br/>→ queue motor_id<br/>→ send DShot frame<br/>→ request telemetry
-    
-    RUNNING --> LPTMR_ISR: LPTMR0 ISR @ 800 Hz
-    LPTMR_ISR --> DSHOT_LOOP: vTaskNotifyGiveFromISR()<br/>→ wake DSHOTGeneratorTask
-```
+1. `BOARD_InitHardware()`: clocks, pins, interrupt priorities
+2. `rc_init()`: receiver LPUART + DMA
+3. `dshot_init()`: PWM for 4 motors + telemetry UART
+4. `timer_init()`: LPTMR at 400 Hz
+5. Create the queues and the five tasks
+6. `bno_08x_init()` and `vlx_init()`: IMU and range sensor bridge
+7. `vTaskStartScheduler()`
+8. `DSHOTGeneratorTask` runs the ESC startup sequence, then starts the timer; `SensorTask` initializes the Kalman filter and enables the IMU reports after the IMU's first reset
 
 ---
 
 ## Implemented Features
 
-### ✅ Complete
-
 - [x] RC receiver integration (FS-iA6B, 14-channel IBUS protocol)
 - [x] DShot600 motor control with PWM + DMA
-- [x] ESC telemetry decoding (10-byte frame, CRC8 validation)
-- [x] Motor-specific telemetry storage (queue-based ID tracking)
+- [x] ESC telemetry decoding (10-byte frame, CRC8 validation) and motor speed in rad/s
 - [x] Non-blocking DMA-based UART I/O (RC & ESC)
-- [x] Timer-driven task scheduling (800 Hz)
-- [x] FreeRTOS task management with proper priorities
-- [x] Interrupt priority configuration for nested critical sections
+- [x] IMU: BNO085 over SPI + DMA, rotation vector, gyroscope and linear acceleration at 100 Hz
+- [x] Range sensor through an ESP32-C3 bridge
+- [x] Altitude Kalman filter (altitude, vertical speed, accelerometer bias)
+- [x] Sliding-mode controller for altitude, roll, pitch and yaw at 100 Hz
+- [x] Speed PID per motor on ESC telemetry
+- [x] Failsafes: kill switch, tilt latch, IMU watchdog, stale telemetry
+- [x] Framed debug stream driver and MATLAB plotting scripts (stream disabled in this revision)
 
-### 🚧 In Progress / TODO
+### Not in This Branch
 
-#### Phase 2: Sensor Integration
-- [ ] **IMU (Inertial Measurement Unit)**
-  - LPSPI + DMA for accelerometer & gyroscope & magnetometer
-  - 9-DOF measurements (250Hz)
-  - Support for common sensors: ICM-20948, GY-BNO085
-
-- [ ] **Barometer**
-  - LPSPI + DMA for pressure & temperature sensing
-  - Altitude estimation via pressure-to-altitude conversion
-  - BME280
-
-#### Phase 3: Sensor Fusion
-- [ ] **SensorFusionTask** (new task)
-  - Fuse IMU and barometer data
-  - Complementary filter or Kalman filter implementation
-  - Output: attitude (roll, pitch, yaw), altitude, vertical velocity
-
-#### Phase 4: Control Algorithm
-- [ ] **ControlLoopTask ** (new task)
-  - **PID control loops:**
-    - Attitude stabilization (roll, pitch, yaw rates)
-    - Altitude hold 
-  - Read RC inputs → fuse sensor data → compute motor commands
-  - 400 Hz loop
-  - **Failsafe:** descending throttle ramp on signal loss
+- [ ] Horizontal (X/Y) position control: the model was reduced to altitude and the three Euler angles
+- [ ] Barometer in the loop: the BME280 driver is in the repository but not built
+- [ ] Drivers that live on the `SensorTask` branch: BMP581 barometer, GPS, INA219 current sensor, VL53L0X direct, I2C
+- [ ] The hardware-in-the-loop test on `hil_branch`
 
 ---
 
@@ -343,7 +256,7 @@ graph TB
 graph LR
     subgraph RC["🎮 RC Receiver Path"]
         RC_HW["Receiver<br/>FS-iA6B"]
-        RC_UART["LPUART + DMA<br/>9.6 kbaud"]
+        RC_UART["LPUART + DMA<br/>115.2 kbaud"]
         RC_BUF["g_rc_rxBuffer<br/>32 bytes"]
         RC_PARSE["rc_parse_frame()"]
         RC_DATA["fs_ia6b_channels_t<br/>14 channels"]
@@ -435,25 +348,29 @@ typedef struct dshotTelemetry_s {
 
 ---
 
+---
+
 ## File Organization
 
 ```
-frdmmcxn947_freertos_drone/
-├── main.c                          # Entry point & FreeRTOS task definitions
-├── dshot.c/.h                      # DShot motor control & telemetry decoder
-├── rc_fsia6B.c/.h                  # FS-iA6B RC receiver parser
-├── uart_driver_mcxn947.c/.h        # LPUART + DMA abstraction layer
-├── pwm_driver_mcxn947.c/.h         # PWM/eTPU control
-├── dma_driver_mcxn947.c/.h         # eDMA channel management
-├── timer_driver_mcxn947.c/.h       # LPTMR task scheduling
+├── main.c                          # Entry point, the five FreeRTOS tasks, failsafes
+├── drone_drivers/
+│   ├── control/                    # dynamics.c/.h (sliding-mode controller), pid.c/.h
+│   ├── dshot/                      # DShot motor control & telemetry decoder
+│   ├── rc/                         # FS-iA6B RC receiver parser
+│   └── sensor_fusion/              # Standalone IMU + range + altitude filter integration (not built)
+├── kalman_z/                       # Altitude Kalman filter
+├── sensors/
+│   ├── bno_08x/                    # BNO085 driver + SH-2 library
+│   ├── vlx_esp32/                  # Range sensor bridge (SPI)
+│   └── bme280/                     # Barometer driver (not built)
+├── mcxn_drivers/                   # UART, SPI, PWM, DMA, GPIO, timer, debug UART for the MCXN947
+├── matlab/, tools/matlab/          # Plotting scripts and recorded telemetry
 │
-├── CMakeLists.txt                  # Build configuration (ZEPHYR/NXP SDK)
+├── CMakeLists.txt                  # Build configuration (NXP SDK)
 ├── CMakePresets.json               # Build presets (debug, release)
-├── prj.conf                        # Zephyr kernel config
-├── Kconfig                         # Config options
-│
-├── frdmmcxn947_cm33_core0/          # Board-specific configs
-└── debug/                           # Build artifacts & CMake cache
+├── prj.conf, Kconfig               # Kernel and SDK configuration
+└── frdmmcxn947_cm33_core0/         # Board-specific configs
 ```
 
 ---
@@ -462,50 +379,19 @@ frdmmcxn947_freertos_drone/
 - **NXP MCUXpresso IDE** v12.0+ or **VS Code** with CMake extension
 - **FreeRTOS** kernel (included via MCUX SDK)
 - **MCUXpresso SDK** for MCXN947
-- **Zephyr RTOS** build system (configured in CMakeLists.txt)
 
 ---
 
-## Performance Characteristics
+## Rates
 
-### Task Scheduling
-- **Timer Frequency:** 800 Hz (1.25 ms period)
-- **Motor Control Rate:** 800 Hz (4 motors × 200 Hz effective per motor)
-- **RC Parser Rate:** Event-driven (on DMA completion, typically 50-100 Hz)
-- **ESC Telemetry Rate:** Event-driven (on DMA completion, ~200 Hz total)
-
-### Latency
-- **RC → Motor Command:** < 3 ms (next timer tick)
-- **Motor Telemetry → Available:** 1ms (ESC response time)
-- **ISR to Task Switch:** < 100 µs (FreeRTOS)
-
----
-
-## Next Steps
-
-### Immediate (Sensor Integration)
-1. Design LPSPI driver for IMU/barometer (DMA-enabled)
-2. Implement sensor initialization & data reading
-3. Create interrupt/notification handlers for fast sampling
-
-### Short-term (Sensor Fusion)
-1. Choose fusion algorithm (complementary filter or EKF)
-2. Implement SensorFusionTask (runs at 100-200 Hz)
-3. Output attitude (roll, pitch, yaw) and altitude
-
-### Medium-term (Control Loop)
-1. Implement PID controller for attitude stabilization
-   - Inner loop: gyro rate control (1000+ Hz possible)
-   - Outer loop: attitude from accelerometer/complementary filter (200 Hz)
-2. Create ControlAlgorithmTask with priority above sensors
-3. Add safety checks (failsafe, throttle limits)
-
-### Long-term (Advanced)
-- [ ] Adaptive control (gain scheduling)
-- [ ] Advanced filtering (Kalman filter)
-- [ ] Multi-rate control (fast gyro, slow altitude)
-- [ ] Wireless telemetry feedback to ground station
-- [ ] Autonomous flight modes (hold altitude, GPS waypoints)
+| What | Rate |
+|------|------|
+| DShot frames to all four motors | 400 Hz |
+| ESC telemetry | one motor per tick, each motor up to 100 Hz |
+| IMU reports (rotation vector, gyroscope, linear acceleration) | 100 Hz each |
+| Altitude filter prediction | 100 Hz |
+| Control loop | 100 Hz |
+| RC parser | event-driven, on DMA completion |
 
 ---
 
@@ -523,7 +409,8 @@ frdmmcxn947_freertos_drone/
 
 **Author:** Diego  
 **Created:** April 2026  
-**Development Status:** Alpha (flight-critical systems pending)
+**Development Status:** Alpha  
+**License:** MIT (see `LICENSE`)
 
 ---
 
