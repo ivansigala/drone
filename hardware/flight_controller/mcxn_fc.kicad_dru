@@ -1,0 +1,37 @@
+(version 1)
+
+# --- The layout guide as DRC rules
+(rule analog_vs_motor
+  (condition "(A.NetClass == 'Analog' && B.NetClass == 'Motor') || (A.NetClass == 'Motor' && B.NetClass == 'Analog')")
+  (constraint clearance (min 0.35mm)))
+(rule imu_vs_motor
+  (condition "(A.NetClass == 'IMU' && B.NetClass == 'Motor') || (A.NetClass == 'Motor' && B.NetClass == 'IMU')")
+  (constraint clearance (min 0.5mm)))
+(rule imu_vs_power
+  (condition "(A.NetClass == 'IMU' && B.NetClass == 'Power') || (A.NetClass == 'Power' && B.NetClass == 'IMU')")
+  (constraint clearance (min 1.0mm)))
+(rule usb_no_vias
+  (condition "A.NetClass == 'USB'")
+  (constraint via_count (max 0)))
+(rule usb_short
+  (condition "A.NetClass == 'USB'")
+  (constraint length (max 15mm)))
+(rule xtal_short
+  (condition "A.NetClass == 'Xtal'")
+  (constraint length (max 12mm)))
+(rule rail_width
+  (condition "A.NetClass == 'Rail'")
+  (constraint track_width (min 0.3mm)))
+(rule power_width
+  (condition "A.NetClass == 'Power'")
+  (constraint track_width (min 0.5mm)))
+
+(rule keep_Y301
+  (condition "A.intersectsArea('keep_Y301') && !(A.NetName == 'MCU_XTAL' || A.NetName == 'MCU_EXTAL' || A.NetName == 'GND')")
+  (constraint disallow track via))
+(rule keep_Y601
+  (condition "A.intersectsArea('keep_Y601') && !(A.NetName == 'IMU_XIN' || A.NetName == 'IMU_XOUT' || A.NetName == 'GND')")
+  (constraint disallow track via))
+(rule keep_USB
+  (condition "A.intersectsArea('keep_USB') && !(A.NetName == 'USB_DP' || A.NetName == 'USB_DM' || A.NetName == 'USB_DP_C' || A.NetName == 'USB_DM_C' || A.NetName == 'VBUS' || A.NetName == 'GND' || A.NetName == 'USB_CC1' || A.NetName == 'USB_CC2' || A.NetName == '+3V3' || A.NetName == 'VBAT_SENSE' || A.NetName == 'CUR_ADC')")
+  (constraint disallow track via))

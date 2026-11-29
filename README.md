@@ -7,6 +7,7 @@ This project implements a **flight controller** for the FRDM-MCXn947 development
 **Target Hardware:**
 - **MCU:** NXP MCXn947 (Cortex-M33, dual-core capable)
 - **Development Board:** FRDM-MCXn947
+- **Custom board:** a 40 × 40 mm flight controller for the same MCU is in [`hardware/flight_controller/`](hardware/flight_controller/) (designed and checked, not built yet; the firmware has not been ported to it)
 - **Motors:** 4× DShot-capable ESCs with telemetry feedback
 - **IMU:** BNO085 (SH-2 protocol over SPI)
 - **Range sensor:** VL53L0X, read through an ESP32-C3 bridge (ESP-NOW → SPI slave)
@@ -366,6 +367,7 @@ typedef struct dshotTelemetry_s {
 │   └── bme280/                     # Barometer driver (not built)
 ├── mcxn_drivers/                   # UART, SPI, PWM, DMA, GPIO, timer, debug UART for the MCXN947
 ├── matlab/, tools/matlab/          # Plotting scripts and recorded telemetry
+├── hardware/flight_controller/     # Custom MCXN947 flight controller board (KiCad project, order files)
 │
 ├── CMakeLists.txt                  # Build configuration (NXP SDK)
 ├── CMakePresets.json               # Build presets (debug, release)

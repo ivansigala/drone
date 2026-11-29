@@ -1,0 +1,43 @@
+Value,Designator,Qty,Footprint,JLCPCB Part #,MPN,Manufacturer,MPN in the schematic,Spec,Source,Note
+4u7,C101,1,C_1206_3216Metric,C29823,1206B475K500NT,Fenghua,,50V X7R 1206,JLC stock,50 V X7R; Basic
+220n,"C102,C103",2,C_0402_1005Metric,C5159775,GRM155R61H224KE01D,Murata,,50V X7R 0402,JLC stock,"50 V X5R: JLC stocks no 50 V X7R 220 nF in 0402 (its own match was a 16 V part, on VBAT)"
+100n,C104,1,C_0402_1005Metric,C307331,CL05B104KB54PNC,Samsung,,50V X7R 0402,JLC stock,50 V X7R; Basic (C104 is on VBAT)
+100n,"C105,C106,C201,C208,C210,C302,C303,C304,C306,C307,C308,C310,C312,C313,C317,C318,C321,C601,C602,C604",20,C_0402_1005Metric,C1525,CL05B104KO5NNNC,Samsung,,16V X7R 0402,JLC stock,16 V X7R; Basic
+1u,"C202,C301,C305,C309,C311,C314,C603",7,C_0402_1005Metric,C52923,CL05A105KA5NQNC,Samsung,,16V X7R 0402,JLC stock,25 V X5R for the 16 V X7R position; Basic
+20p,C203,1,C_0402_1005Metric,C1554,0402CG200J500NT,Fenghua,,50V C0G 0402,JLC stock,50 V C0G; Basic
+22u,"C204,C205",2,C_1206_3216Metric,C12891,CL31A226KAHNNNE,Samsung,,10V X7R 1206,JLC stock,25 V X5R for the 10 V X7R position; Basic
+10u,"C206,C207,C209,C211,C501,C701",6,C_0805_2012Metric,C15850,CL21A106KAYNNNE,Samsung,,10V X7R 0805,JLC stock,25 V X5R for the 10 V X7R position; Basic
+2u2,C315,1,C_0402_1005Metric,C12530,CL05A225MQ5NSNC,Samsung,,10V X7R 0402,JLC stock,6.3 V X5R for the 10 V X7R position (1.8 V rail); Basic
+4u7,C316,1,C_0603_1608Metric,C19666,CL10A475KO8NNNC,Samsung,,10V X7R 0603,JLC stock,16 V X5R for the 10 V X7R position (1.2 V rail); Basic
+15p,"C319,C320",2,C_0402_1005Metric,C1548,0402CG150J500NT,Fenghua,,50V C0G 0402,JLC stock,50 V C0G; Basic
+22p,"C605,C606",2,C_0402_1005Metric,C1555,0402CG220J500NT,Fenghua,,50V C0G 0402,JLC stock,50 V C0G; Basic
+SMBJ26A,D101,1,D_SMB,C315992,SMBJ26A,Littelfuse,SMBJ26A,600 W TVS: VRWM 26 V,JLC stock,"VBR 28.9 V min, VC 42.1 V"
+SS14,"D201,D202",2,D_SMA,C2480,SS14,MDD,SS14,1 A Schottky: buck -> LDO input / 1 A Schottky: USB VBUS -> LDO input,JLC stock,Basic
+green,"D203,D301",2,LED_0603_1608Metric,C5252984,150060GS75000,Wurth Elektronik,150060GS75000,3.3 V present / RUN,JLC stock,
+red,D302,1,LED_0603_1608Metric,C3030991,150060RS75000,Wurth Elektronik,150060RS75000,FAULT / arm state,JLC stock,
+220R@100MHz,"FB201,FB202",2,L_0603_1608Metric,C80165,BLM18PG221SN1D,Murata,BLM18PG221SN1D,Filter between digital 3.3 V and VDD_ANA/VDD_P4/VREFH / Filter for the BNO086 VDD/VDDIO,JLC stock,
+4IN1 ESC,J401,1,JST_SH_SM08B-SRSS-TB_1x08-1MP_P1.00mm_Horizontal,C160407,SM08B-SRSS-TB(LF)(SN),JST,SM08B-SRSS-TB(LF)(SN),"T-Motor F60A Mini 20x20 order: 1 BAT-, 2 BAT+, 3-6 M1-M4, 7 CUR, 8 TLM. Straight 8-way SH ribbon; confirm pin 1 on the ESC",JLC stock,
+GPS,J501,1,JST_GH_SM10B-GHS-TB_1x10-1MP_P1.25mm_Horizontal,C2683602,SM10B-GHS-TB,JST,SM10B-GHS-TB(LF)(SN),Pixhawk GPS1 order,JLC stock,
+RC RX,J502,1,JST_SH_SM04B-SRSS-TB_1x04-1MP_P1.00mm_Horizontal,C160404,SM04B-SRSS-TB(LF)(SN),JST,SM04B-SRSS-TB(LF)(SN),"Receiver: 1 5V, 2 GND, 3 receiver TX",JLC stock,
+VTX,J503,1,JST_SH_SM03B-SRSS-TB_1x03-1MP_P1.00mm_Horizontal,C160403,SM03B-SRSS-TB(LF)(SN),JST,SM03B-SRSS-TB(LF)(SN),Video transmitter control UART,JLC stock,
+USB-C,J701,1,USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal,C3020560,USB4105-GF-A,GCT,USB4105-GF-A,Place on the footprint's Dwgs.User 'PCB Edge' line,JLC stock,JLC's own match was a 6-pin power-only receptacle
+2u2,L201,1,L_Coilcraft_XAL4020-XXX,C3151182,XAL4020-222MEC,Coilcraft,XAL4020-222MEB,"2.2 uH, 4 x 4 x 2.1 mm",JLC stock,the same inductor in the other reel packaging; the ...MEB code (C41344912) had no stock on 2026-11-28
+10k,"R101,R301,R450,R503,R601,R602,R603,R604,R605,R606,R607",11,R_0402_1005Metric,C25744,0402WGF1002TCE,UNI-ROYAL,,"1%, 0402",JLC stock,1%; Basic
+1k,"R102,R103,R409",3,R_0402_1005Metric,C11702,0402WGF1001TCE,UNI-ROYAL,,"1%, 0402",JLC stock,1%; Basic
+100k,"R201,R203",2,R_0402_1005Metric,C25741,0402WGF1003TCE,UNI-ROYAL,,"1%, 0402",JLC stock,1%; Basic
+24k9,"R202,R204",2,R_0402_1005Metric,C138027,RC0402FR-0724K9L,YAGEO,,"1%, 0402",JLC stock,1%
+1k,"R205,R303,R304",3,R_0603_1608Metric,C21190,0603WAF1001T5E,UNI-ROYAL,,"5%, 0603",JLC stock,1%; Basic
+100,"R302,R504",2,R_0402_1005Metric,C25076,0402WGF1000TCE,UNI-ROYAL,,"1%, 0402 / 0402",JLC stock,1%; Basic
+33,"R305,R306",2,R_0402_1005Metric,C25105,0402WGF330JTCE,UNI-ROYAL,,"1%, 0402: at the MCU pin",JLC stock,1%; Basic
+0,"R401,R402,R403,R404",4,R_0402_1005Metric,C17168,0402WGF0000TCE,UNI-ROYAL,,0402,JLC stock,Basic
+4k7,"R501,R502",2,R_0402_1005Metric,C25900,0402WGF4701TCE,UNI-ROYAL,,"1%, 0402",JLC stock,1%; Basic
+5k1,"R701,R702",2,R_0402_1005Metric,C25905,0402WGF5101TCE,UNI-ROYAL,,"1%, 0402",JLC stock,1%; Basic
+47k,R703,1,R_0402_1005Metric,C25792,0402WGF4702TCE,UNI-ROYAL,,"1%, 0402",JLC stock,1%; Basic
+68k,R704,1,R_0402_1005Metric,C137947,RC0402FR-0768KL,YAGEO,,"1%, 0402",JLC stock,1%
+RESET / ISP,"SW301,SW302",2,SW_SPST_B3U-1000P,C231329,B3U-1000P,Omron,B3U-1000P,"3 x 2.5 mm, 1.6 mm tall, bottom side / Hold through reset for ROM ISP",JLC stock,JLC's own match for RESET was a through-hole switch
+LMR36015-Q1,U201,1,TI_RNX0012B_VQFN-HR-12_2x3mm,C2070955,LMR36015FSCQRNXTQ1,Texas Instruments,LMR36015FSCQRNXRQ1,"3.5-60 V in, 1.5 A, 2.1 MHz",JLC stock,the same device on the small reel; the ...RNXRQ1 reel (C2867832) had no stock; 38 in stock on 2026-11-28
+AP7361C-33,U202,1,SOT-223-3_TabPin2,C500795,AP7361C-33E-13,Diodes Incorporated,AP7361C-33E-13,"1 A LDO, SOT-223",JLC stock,
+MCXN947VKLT,U301,1,NXP_SOT2229-1_HLQFP-100_14x14mm_P0.5mm_EP6x6mm,C47023717,MCXN947VKLT,NXP,MCXN947VKLT,HLQFP100; EP must be grounded and stitched,"bought elsewhere, soldered by hand (not in the JLC files)",JLC had 0 in stock on 2026-11-28; bought from a distributor and soldered by hand
+BNO086,U601,1,LGA-28_5.2x3.8mm_P0.5mm,C5264422,BNO086,CEVA,BNO086,"SPI mode: PS1 = 1, PS0/WAKE pulled high at reset; CLKSEL0 = 0 -> 32.768 kHz crystal. Top side, board centre, no vias under it","bought elsewhere, soldered by hand (not in the JLC files)",JLC had 0 in stock on 2026-11-28; bought from a distributor and soldered by hand
+24MHz,Y301,1,Crystal_SMD_3225-4Pin_3.2x2.5mm,C70590,X322524MOB4SI,YXC,,"24 MHz 3225, CL 10-12 pF, <=50 ohm ESR",JLC stock,"12 pF, 50 ohm max, 10 ppm (JLC's own match C5188899 has no data and no stock)"
+32.768kHz,Y601,1,Crystal_SMD_3215-2Pin_3.2x1.5mm,C130253,ABS07-32.768KHZ-T,Abracon,ABS07-32.768KHZ-T,"12.5 pF load, +/-20 ppm, within 5 mm of the BNO086",JLC stock,"12.5 pF, 20 ppm (Seiko SC-32S C97606 is the cheaper equivalent JLC proposed)"
