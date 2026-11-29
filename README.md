@@ -4,6 +4,10 @@
 
 This project implements a **flight controller** for the FRDM-MCXn947 development board using NXP's MCXn947 ARM Cortex-M33 microcontroller. The system uses **FreeRTOS** for real-time task scheduling and runs the whole chain in one firmware image: radio control input, IMU and range sensing, altitude estimation, a sliding-mode attitude and altitude controller, per-motor speed control and DShot motor commands with ESC telemetry feedback.
 
+![The first prototype on the bench](docs/prototype_v1.jpg)
+
+The drone was built for the Automatic Control course at ITESO: a quadcopter meant to fly a list of GPS coordinates over the university's car park while a camera sends video to a ground station. [`docs/modelling_and_control.md`](docs/modelling_and_control.md) has the modelling, the controller design, the simulations and the sensor measurements behind the firmware.
+
 **Target Hardware:**
 - **MCU:** NXP MCXn947 (Cortex-M33, dual-core capable)
 - **Development Board:** FRDM-MCXn947
@@ -105,6 +109,19 @@ graph LR
   - IMU watchdog: no IMU sample for 50 ms disarms the motors
   - Stale ESC telemetry for 50 ms drops that motor to minimum throttle
 - **Status:** ✅ Implemented
+
+---
+
+## Modelling and Control Design
+
+The controller was designed on a model before it was written in C. The full account, with plots, is in [`docs/modelling_and_control.md`](docs/modelling_and_control.md); in short:
+
+- **Motors from measurements.** Each motor was driven with a throttle ramp and its speed recorded from the ESC telemetry; a second-order model was fitted to each. The four models settle in 61 to 69 ms and agree within about 2 %.
+- **Airframe from its geometry.** A 0.6 kg "squashed X" frame, 107.7° between the front arms and 72.3° between the side arms, with its own thrust and torque mapping.
+- **Sliding-mode control** on position and attitude, with a speed PID per motor underneath. In simulation it followed constant positions and a 1 m circle at 5 m height.
+- **Sensor noise at rest.** The accelerometer's standard deviation is 0.011 to 0.020 m/s² per axis. The barometer's altitude has a standard deviation of 0.41 m and wanders by about 1.5 m; the altitude filter now uses the range sensor instead.
+
+![Simulated path following a circular reference](docs/smc_circle_trajectory.png)
 
 ---
 
@@ -368,6 +385,7 @@ typedef struct dshotTelemetry_s {
 ├── mcxn_drivers/                   # UART, SPI, PWM, DMA, GPIO, timer, debug UART for the MCXN947
 ├── matlab/, tools/matlab/          # Plotting scripts and recorded telemetry
 ├── hardware/flight_controller/     # Custom MCXN947 flight controller board (KiCad project, order files)
+├── docs/                           # Modelling and control design, with plots and the prototype photo
 │
 ├── CMakeLists.txt                  # Build configuration (NXP SDK)
 ├── CMakePresets.json               # Build presets (debug, release)
@@ -409,7 +427,8 @@ typedef struct dshotTelemetry_s {
 
 ## Author & License
 
-**Author:** Diego  
+**Author:** Diego Iván Sigala Sánchez  
+**Modelling and controller design:** with Andres Padilla Camarena, Automatic Control course, ITESO  
 **Created:** April 2026  
 **Development Status:** Alpha  
 **License:** MIT (see `LICENSE`)
